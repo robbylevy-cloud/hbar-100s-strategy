@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>100s — HBAR Probability Derivatives Strategy</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet"/>
+  <script>window.process = { env: { NODE_ENV: 'production' } };</script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/prop-types@15/prop-types.min.js"></script>
+  <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script crossorigin src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+  <style>
+    body { margin: 0; background: #08090c; }
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+    @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+    *{box-sizing:border-box}
+    ::-webkit-scrollbar{width:4px}
+    ::-webkit-scrollbar-track{background:transparent}
+    ::-webkit-scrollbar-thumb{background:rgba(0,200,83,0.2);border-radius:4px}
+    .sx-tab:hover{background:rgba(255,255,255,0.05)!important}
+    .sx-card:hover{border-color:rgba(0,200,83,0.25)!important}
+    .sx-btn:hover{background:rgba(0,200,83,0.15)!important}
+    input[type=range]{height:4px;-webkit-appearance:none;background:rgba(255,255,255,0.1);border-radius:2px;outline:none}
+    input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#00C853;cursor:pointer}
+
+    /* ===== MOBILE RESPONSIVE ===== */
+    @media (max-width: 768px) {
+      /* Tighter content padding */
+      body { -webkit-text-size-adjust: 100%; }
+
+      /* Smooth horizontal scroll on tables */
+      div[style*="overflowX"] { -webkit-overflow-scrolling: touch; }
+
+      /* Table scroll hint — subtle right fade */
+      .sx-card { position: relative; }
+
+      /* Bump minimum font sizes for readability */
+      td, th { min-width: 32px; }
+    }
+
+    @media (max-width: 480px) {
+      /* Tighter padding on small screens */
+      .sx-card { padding: 14px !important; }
+
+      /* Range inputs need bigger touch targets */
+      input[type=range] { height: 6px; }
+      input[type=range]::-webkit-slider-thumb { width: 22px; height: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+const { useState, useEffect, useMemo } = React;
+const { LineChart, Line, AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, ComposedChart, Bar } = Recharts;
+
+// ============ MOBILE DETECTION ============
+const useIsMobile = (breakpoint = 768) => {
+  const [isMobile, setIsMobile] = useState(window.innerWidth <= breakpoint);
+  useEffect(() => {
+    const handler = () => setIsMobile(window.innerWidth <= breakpoint);
+    window.addEventListener('resize', handler);
+    return () => window.removeEventListener('resize', handler);
+  }, [breakpoint]);
+  return isMobile;
+};
+
+// ============ INLINE SVG ICON COMPONENTS ============
+const TrendingUp = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
+    <polyline points="17 6 23 6 23 12"/>
+  </svg>
+);
+const TrendingDown = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/>
+    <polyline points="17 18 23 18 23 12"/>
+  </svg>
+);
+const Shield = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+  </svg>
+);
+const Activity = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+  </svg>
+);
+const Calculator = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="4" y="2" width="16" height="20" rx="2"/>
+    <line x1="8" y1="6" x2="16" y2="6"/>
+    <line x1="8" y1="10" x2="8" y2="10.01"/>
+    <line x1="12" y1="10" x2="12" y2="10.01"/>
+    <line x1="16" y1="10" x2="16" y2="10.01"/>
+    <line x1="8" y1="14" x2="8" y2="14.01"/>
+    <line x1="12" y1="14" x2="12" y2="14.01"/>
+    <line x1="16" y1="14" x2="16" y2="14.01"/>
+    <line x1="8" y1="18" x2="8" y2="18.01"/>
+    <line x1="12" y1="18" x2="12" y2="18.01"/>
+    <line x1="16" y1="18" x2="16" y2="18.01"/>
+  </svg>
+);
+const Layers = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+    <polyline points="2 17 12 22 22 17"/>
+    <polyline points="2 12 12 17 22 12"/>
+  </svg>
+);
+const Info = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"/>
+    <line x1="12" y1="16" x2="12" y2="12"/>
+    <line x1="12" y1="8" x2="12.01" y2="8"/>
+  </svg>
+);
+const Clock = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"/>
+    <polyline points="12 6 12 12 16 14"/>
+  </svg>
+);
+const Target = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"/>
+    <circle cx="12" cy="12" r="6"/>
+    <circle cx="12" cy="12" r="2"/>
+  </svg>
+);
+const Lock = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+  </svg>
+);
+const GitBranch = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="6" y1="3" x2="6" y2="15"/>
+    <circle cx="18" cy="6" r="3"/>
+    <circle cx="6" cy="18" r="3"/>
+    <path d="M18 9a9 9 0 0 1-9 9"/>
+  </svg>
+);
+const BarChart3 = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 3v18h18"/>
+    <rect x="7" y="10" width="3" height="8" rx="0.5"/>
+    <rect x="12" y="6" width="3" height="12" rx="0.5"/>
+    <rect x="17" y="12" width="3" height="6" rx="0.5"/>
+  </svg>
+);
+const Zap = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+  </svg>
+);
+const Globe = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"/>
+    <line x1="2" y1="12" x2="22" y2="12"/>
+    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+  </svg>
+);
+const DollarSign = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="12" y1="1" x2="12" y2="23"/>
+    <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+  </svg>
+);
+const Users = ({size=24,color='currentColor'}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+    <circle cx="9" cy="7" r="4"/>
+    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+  </svg>
+);
+
+// ============ CONSTANTS & DATA ============
+
+const LOGO_SRC = "data:image/png;base64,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";
+
+const T = {
+  bg:'#08090c', surface:'#0e1015', raised:'#13151c', hover:'#181b24',
+  border:'rgba(255,255,255,0.06)', borderA:'rgba(0,200,83,0.25)',
+  text:'#e8e8ec', muted:'rgba(255,255,255,0.7)', dim:'rgba(255,255,255,0.45)',
+  green:'#00C853', greenD:'rgba(0,200,83,0.15)', greenG:'rgba(0,200,83,0.08)',
+  red:'#FF4444', amber:'#FFB300',
+  hbar:'#8259EF', hbarD:'rgba(130,89,239,0.15)', hbarG:'rgba(130,89,239,0.08)', hbarBdr:'rgba(130,89,239,0.25)',
+  font:"'DM Sans',sans-serif", mono:"'JetBrains Mono',monospace", display:"'Playfair Display',serif",
+  r:'10px', rs:'6px', rl:'14px',
+};
+
+// HBAR historical price data
+const HBAR_HIST = [
+  {d:'2024-06-01',p:0.11},{d:'2024-07-15',p:0.08},{d:'2024-09-01',p:0.06},{d:'2024-10-15',p:0.05},
+  {d:'2024-11-15',p:0.18},{d:'2024-12-01',p:0.30},{d:'2024-12-15',p:0.27},{d:'2025-01-06',p:0.32},
+  {d:'2025-01-17',p:0.401},{d:'2025-02-15',p:0.28},{d:'2025-03-15',p:0.20},{d:'2025-04-15',p:0.17},
+  {d:'2025-06-01',p:0.18},{d:'2025-07-15',p:0.16},{d:'2025-08-01',p:0.14},{d:'2025-09-01',p:0.13},
+  {d:'2025-10-28',p:0.12},{d:'2025-11-15',p:0.11},{d:'2025-12-01',p:0.10},{d:'2026-01-05',p:0.135},
+  {d:'2026-01-15',p:0.12},{d:'2026-01-25',p:0.10},{d:'2026-02-05',p:0.085},{d:'2026-02-10',p:0.074},
+  {d:'2026-02-18',p:0.092},{d:'2026-02-26',p:0.1035},{d:'2026-03-02',p:0.1036},
+];
+
+// ETF data: Canary HBAR ETF (HBR)
+const ETF_DATA = [
+  {d:'Oct 25',price:0.12,etfHoldings:185},{d:'Nov 25',price:0.11,etfHoldings:250},
+  {d:'Dec 25',price:0.10,etfHoldings:320},{d:'Jan 26',price:0.135,etfHoldings:400},
+  {d:'Feb 26',price:0.1035,etfHoldings:473},{d:'Mar 26',price:0.1036,etfHoldings:485},
+];
+
+// First-passage probability for crypto (higher vol)
+const ncdf = (x) => {
+  const a1=0.254829592,a2=-0.284496736,a3=1.421413741,a4=-1.453152027,a5=1.061405429,pp=0.3275911;
+  const sign = x<0?-1:1;
+  const ax = Math.abs(x)/Math.sqrt(2);
+  const t = 1/(1+pp*ax);
+  const y = 1-(((((a5*t+a4)*t)+a3)*t+a2)*t+a1)*t*Math.exp(-ax*ax);
+  return 0.5*(1+sign*y);
+};
+
+// Shared components
+const Card = ({children,style={}}) => (
+  <div className="sx-card" style={{background:T.surface,border:`1px solid ${T.border}`,borderRadius:T.rl,padding:'20px',animation:'fadeIn 0.4s ease',...style}}>{children}</div>
+);
+const Label = ({children,icon:I,color}) => (
+  <div style={{display:'flex',alignItems:'center',gap:'8px',marginBottom:'16px'}}>
+    {I&&<I size={14} color={color||T.green}/>}
+    <span style={{fontSize:'11px',fontWeight:700,color:T.dim,letterSpacing:'1.2px',fontFamily:T.mono}}>{children}</span>
+  </div>
+);
+const Pill = ({active,onClick,children,color}) => {
+  const c = color||T.green;
+  return <button className="sx-btn" onClick={onClick} style={{background:active?`${c}18`:'transparent',border:`1px solid ${active?`${c}60`:T.border}`,borderRadius:'6px',padding:'6px 14px',color:active?c:T.muted,fontSize:'12px',fontWeight:600,fontFamily:T.mono,cursor:'pointer',transition:'all 0.2s'}}>{children}</button>;
+};
+const LiveDot = ({color}) => <span style={{display:'inline-block',width:'6px',height:'6px',borderRadius:'50%',background:color||T.green,animation:'pulse 2s ease infinite',marginRight:'6px'}}/>;
+const Stat = ({label,value,color,sub}) => (
+  <div>
+    <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono,letterSpacing:'0.5px',marginBottom:'4px'}}>{label}</div>
+    <div style={{fontSize:'18px',fontWeight:700,color:color||T.text,fontFamily:T.mono}}>{value}</div>
+    {sub&&<div style={{fontSize:'9px',color:T.dim}}>{sub}</div>}
+  </div>
+);
+
+// ============ HBAR PIX ENGINE — CRYPTO-ADAPTED PROBABILITY INDEX ============
+
+// === CRYPTO VOL TERM STRUCTURE (regime-dependent) ===
+const CTS_CALM = { 1: 0.75, 3: 0.85, 7: 0.92, 14: 0.97, 30: 1.00, 60: 1.03, 90: 1.05, 180: 1.06, 360: 1.07 };
+const CTS_NORMAL = { 1: 0.90, 3: 0.94, 7: 0.97, 14: 0.99, 30: 1.00, 60: 1.00, 90: 0.99, 180: 0.97, 360: 0.95 };
+const CTS_ELEVATED = { 1: 1.20, 3: 1.14, 7: 1.08, 14: 1.04, 30: 1.00, 60: 0.94, 90: 0.90, 180: 0.85, 360: 0.80 };
+const CTS_FEARFUL = { 1: 1.50, 3: 1.35, 7: 1.22, 14: 1.10, 30: 1.00, 60: 0.88, 90: 0.82, 180: 0.76, 360: 0.72 };
+const CTS_CRISIS = { 1: 1.85, 3: 1.60, 7: 1.38, 14: 1.18, 30: 1.00, 60: 0.82, 90: 0.74, 180: 0.68, 360: 0.64 };
+
+const ctsInterp = (table, days) => {
+  const tenors = Object.keys(table).map(Number).sort((a, b) => a - b);
+  if (days <= tenors[0]) return table[tenors[0]];
+  if (days >= tenors[tenors.length - 1]) return table[tenors[tenors.length - 1]];
+  for (let i = 0; i < tenors.length - 1; i++) {
+    if (tenors[i] <= days && days <= tenors[i + 1]) {
+      const w = (days - tenors[i]) / (tenors[i + 1] - tenors[i]);
+      return (1 - w) * table[tenors[i]] + w * table[tenors[i + 1]];
+    }
+  }
+  return 1.0;
+};
+
+const getCryptoTsFactor = (iv, days) => {
+  if (iv <= 40) return ctsInterp(CTS_CALM, days);
+  if (iv <= 55) { const w=(iv-40)/15; return (1-w)*ctsInterp(CTS_CALM,days)+w*ctsInterp(CTS_NORMAL,days); }
+  if (iv <= 80) return ctsInterp(CTS_NORMAL, days);
+  if (iv <= 110) { const w=(iv-80)/30; return (1-w)*ctsInterp(CTS_NORMAL,days)+w*ctsInterp(CTS_ELEVATED,days); }
+  if (iv <= 150) { const w=(iv-110)/40; return (1-w)*ctsInterp(CTS_ELEVATED,days)+w*ctsInterp(CTS_FEARFUL,days); }
+  if (iv <= 200) { const w=(iv-150)/50; return (1-w)*ctsInterp(CTS_FEARFUL,days)+w*ctsInterp(CTS_CRISIS,days); }
+  return ctsInterp(CTS_CRISIS, days);
+};
+
+// Deribit-calibrated skew: power law fit to SOL+AVAX 34DTE options (Feb 2026)
+const getCryptoSkewUP = (bp) => 1.0 + Math.max(0, bp - 25) * 0.001;
+const getCryptoSkewDN = (bp) => 1 + 0.040 * Math.pow(bp / 10, 1.75);
+const getCryptoSkew = (iv, bp, dir='DOWN') => dir==='DOWN'?getCryptoSkewDN(bp):getCryptoSkewUP(bp);
+
+const getCryptoTenorDamp = (days) => {
+  const ts=[1,3,7,14,30,60,90,180,360], vs=[0.78,0.84,0.95,0.92,1.0,1.0,1.0,1.0,1.0];
+  if(days<=1)return 0.78; if(days>=360)return 1.0;
+  for(let i=0;i<ts.length-1;i++){if(days>=ts[i]&&days<=ts[i+1]){const w=(days-ts[i])/(ts[i+1]-ts[i]);return vs[i]*(1-w)+vs[i+1]*w;}}
+  return 1.0;
+};
+
+const hbarStripVol = (iv_pct, bp, days, dir='DOWN') => {
+  const atm=iv_pct/100, ts=getCryptoTsFactor(iv_pct,days), sk=getCryptoSkew(iv_pct,bp,dir), dp=getCryptoTenorDamp(days);
+  return atm*ts*sk*dp;
+};
+
+const CRYPTO_VRP = {
+  DOWN:{2:0.93,3:0.92,5:0.90,7:0.88,10:0.85,15:0.82,20:0.80,30:0.78,50:0.75},
+  UP:{2:1.01,3:1.00,5:0.98,7:0.94,10:0.92,15:0.87,20:0.82,30:0.78,50:0.74},
+};
+const cryptoVRPInterp = (table, key) => {
+  const ks=Object.keys(table).map(Number).sort((a,b)=>a-b);
+  if(key<=ks[0])return table[ks[0]]; if(key>=ks[ks.length-1])return table[ks[ks.length-1]];
+  for(let i=0;i<ks.length-1;i++){if(key>=ks[i]&&key<=ks[i+1]){const w=(key-ks[i])/(ks[i+1]-ks[i]);return(1-w)*table[ks[i]]+w*table[ks[i+1]];}}
+  return 0.9;
+};
+const getCryptoVRPScalar = (dir, bp) => cryptoVRPInterp(CRYPTO_VRP[dir]||CRYPTO_VRP.DOWN, bp);
+
+const hbarPixFP = (sigma, bp, days, dir='DOWN') => {
+  const Ty=days/365; if(Ty<=0||sigma<=0.005)return 0;
+  const sqrtT=Math.sqrt(Ty), mu=-0.5*sigma*sigma;
+  let h,d1,d2;
+  if(dir==='DOWN'){h=Math.log(1-bp/100);d1=(h-mu*Ty)/(sigma*sqrtT);d2=(h+mu*Ty)/(sigma*sqrtT);}
+  else{h=Math.log(1+bp/100);d1=(mu*Ty-h)/(sigma*sqrtT);d2=(-mu*Ty-h)/(sigma*sqrtT);}
+  const exp=Math.max(-500,Math.min(500,2*mu*h/(sigma*sigma)));
+  return Math.min(99.9,Math.max(0.1,(ncdf(d1)+Math.exp(exp)*ncdf(d2))*100));
+};
+
+const hbarPixCash = (iv, bp, days, dir='DOWN') => hbarPixFP(hbarStripVol(iv,bp,days,dir),bp,days,dir);
+const hbarPixFV = (iv, bp, days, dir='DOWN') => hbarPixFP(hbarStripVol(iv,bp,days,dir)*getCryptoVRPScalar(dir,bp),bp,days,dir);
+const hbarPixVRP = (iv, bp, days, dir='DOWN') => hbarPixCash(iv,bp,days,dir)-hbarPixFV(iv,bp,days,dir);
+
+const PIX_TENORS = [1,3,7,14,30,60,90,180];
+
+const CRYPTO_REGIMES = [
+  {label:'Quiet',iv:40,range:'<50%',desc:'Low vol regime. Crypto in accumulation. PIX surface compressed \u2014 deep OTM dormant, near-ATM active.'},
+  {label:'Normal',iv:75,range:'50-80%',desc:'Standard crypto vol. Full surface active. Where HBAR trades most of the time \u2014 bread-and-butter regime for market making.'},
+  {label:'Elevated',iv:110,range:'80-120%',desc:'Post-event elevated vol. ETF flows, governance announcements, RWA milestones. Surface expands \u2014 deeper barriers come alive.'},
+  {label:'Fear',iv:150,range:'120-160%',desc:'HBAR fear. Major drawdown underway. Entire surface lights up. Deep downside contracts spike. This is where hedges pay.'},
+  {label:'Crisis',iv:200,range:'>160%',desc:'Crypto crisis \u2014 exchange failures, regulatory shocks, systemic contagion. Every contract active. PIX captures the full tail.'},
+];
+
+// ============ TAB 1: THE OPPORTUNITY ============
+const T1_Opportunity = () => {
+  const [surfaceView, setSurfaceView] = useState('prob');
+  const hbarIV = 75;
+
+  const surfaceData = useMemo(()=>{
+    const strikes = [
+      {label:'-50%',pct:50,dir:'DOWN'},
+      {label:'-30%',pct:30,dir:'DOWN'},
+      {label:'-20%',pct:20,dir:'DOWN'},
+      {label:'-10%',pct:10,dir:'DOWN'},
+      {label:'+10%',pct:10,dir:'UP'},
+      {label:'+20%',pct:20,dir:'UP'},
+      {label:'+30%',pct:30,dir:'UP'},
+      {label:'+50%',pct:50,dir:'UP'},
+      {label:'+100%',pct:100,dir:'UP'},
+      {label:'+200%',pct:200,dir:'UP'},
+    ];
+    const horizons = [7,14,30,60,90,180];
+    return strikes.map(s => {
+      const row = {strike:s.label};
+      horizons.forEach(h => {
+        const prob = hbarPixCash(hbarIV,s.pct,h,s.dir);
+        const volSkew = Math.max(55, Math.round(hbarStripVol(hbarIV, s.pct, h, s.dir) * 100));
+        row[`p${h}`] = +prob.toFixed(1);
+        row[`v${h}`] = volSkew;
+      });
+      return row;
+    });
+  },[]);
+
+  const horizons = [7,14,30,60,90,180];
+
+  const heatColor = (val, mode) => {
+    if (mode === 'prob') {
+      if (val > 70) return {bg:'rgba(0,200,83,0.35)',color:T.green};
+      if (val > 45) return {bg:'rgba(0,200,83,0.22)',color:T.green};
+      if (val > 25) return {bg:'rgba(130,89,239,0.22)',color:T.hbar};
+      if (val > 10) return {bg:'rgba(255,179,0,0.18)',color:T.amber};
+      return {bg:'rgba(255,255,255,0.04)',color:T.dim};
+    } else {
+      if (val > 160) return {bg:'rgba(255,68,68,0.40)',color:'#FF6666'};
+      if (val > 130) return {bg:'rgba(255,68,68,0.28)',color:T.red};
+      if (val > 105) return {bg:'rgba(255,179,0,0.25)',color:T.amber};
+      if (val > 88) return {bg:'rgba(130,89,239,0.18)',color:T.hbar};
+      if (val > 75) return {bg:'rgba(0,200,83,0.12)',color:T.green};
+      return {bg:'rgba(255,255,255,0.05)',color:T.dim};
+    }
+  };
+
+  return <>
+    <Card>
+      <Label icon={Target} color={T.hbar}>THE HBAR OPPORTUNITY — WHY NOW</Label>
+      <div style={{display:'flex',gap:'24px',flexWrap:'wrap'}}>
+        <div style={{flex:'1 1 320px',minWidth:'280px'}}>
+          <div style={{fontSize:'28px',fontWeight:800,color:T.text,fontFamily:T.display,lineHeight:1.3,marginBottom:'16px'}}>
+            HBAR needs a derivatives<br/>risk surface.
+          </div>
+          <div style={{fontSize:'13px',color:T.muted,lineHeight:1.8,marginBottom:'16px'}}>
+            HBAR has what most crypto networks don't — <span style={{color:T.hbar,fontWeight:600}}>enterprise governance by Google, IBM, Boeing, and Deutsche Telekom</span>, a live US spot ETF, and real institutional credibility. What's missing is the derivatives infrastructure to match. No listed options anywhere. No probability surface. No way for ETF holders to hedge, for institutions to size positions with confidence, or for the market to price HBAR-specific event risk with skin in the game.
+          </div>
+          <div style={{fontSize:'13px',color:T.muted,lineHeight:1.8,marginBottom:'16px'}}>
+            100s builds that layer. We're a <span style={{color:T.green,fontWeight:600}}>probability derivatives exchange</span> — bounded 0-100 contracts where price equals probability, across every meaningful strike, horizon, and direction. The same kind of risk surface that BTC and ETH have on Deribit and CME, purpose-built for a network that's ready for it.
+          </div>
+        </div>
+        <div style={{flex:'1 1 420px',minWidth:'360px'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'}}>
+            <div style={{fontSize:'10px',color:T.dim,fontFamily:T.mono,letterSpacing:'0.5px'}}>
+              100s LIGHTS UP THE HBAR RISK SURFACE — {surfaceView==='prob'?'IMPLIED PROBABILITY':'IMPLIED VOLATILITY'}
+            </div>
+            <div style={{display:'flex',gap:'4px'}}>
+              <Pill active={surfaceView==='prob'} onClick={()=>setSurfaceView('prob')} color={T.hbar}>Probability</Pill>
+              <Pill active={surfaceView==='vol'} onClick={()=>setSurfaceView('vol')} color={T.amber}>Implied Vol</Pill>
+            </div>
+          </div>
+          <div style={{overflowX:'auto'}}>
+            <table style={{width:'100%',borderCollapse:'separate',borderSpacing:'2px',fontSize:'10px',fontFamily:T.mono}}>
+              <thead>
+                <tr>
+                  <th style={{padding:'6px 8px',textAlign:'left',color:T.dim,fontSize:'8px',letterSpacing:'0.5px'}}>STRIKE</th>
+                  {horizons.map(h=>(
+                    <th key={h} style={{padding:'6px 4px',textAlign:'center',color:T.dim,fontSize:'8px',letterSpacing:'0.5px'}}>{h}D</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {surfaceData.map((row,i)=>(
+                  <tr key={i}>
+                    <td style={{padding:'6px 8px',color:row.strike.startsWith('-')?T.red:T.hbar,fontWeight:600,fontSize:'10px',whiteSpace:'nowrap'}}>{row.strike}</td>
+                    {horizons.map(h=>{
+                      const val = surfaceView==='prob' ? row[`p${h}`] : row[`v${h}`];
+                      const hc = heatColor(val, surfaceView);
+                      return <td key={h} style={{padding:'5px 4px',textAlign:'center',background:hc.bg,color:hc.color,fontWeight:600,borderRadius:'3px',fontSize:'10px',transition:'all 0.3s'}}>
+                        {surfaceView==='prob' ? val.toFixed(1) : `${val}%`}
+                      </td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div style={{display:'flex',justifyContent:'space-between',marginTop:'8px',padding:'8px 12px',background:`linear-gradient(90deg,${T.greenG},${T.hbarG})`,borderRadius:T.rs,border:`1px solid ${T.hbarBdr}`}}>
+            <div style={{fontSize:'10px',color:T.muted}}>
+              <span style={{color:T.green,fontWeight:700}}>Actionable risk surface</span> for hedging, speculating, and managing HBAR exposure
+            </div>
+            <div style={{fontSize:'10px',color:T.dim}}>Touch + Settle Over on every strike</div>
+          </div>
+        </div>
+      </div>
+    </Card>
+
+    <div style={{height:'16px'}}/>
+
+    {/* THREE PILLARS — What 100s brings to HBAR */}
+    <Card style={{background:T.surface,border:`1px solid ${T.border}`,overflow:'hidden',position:'relative'}}>
+      <div style={{position:'absolute',top:0,left:0,right:0,height:'3px',background:`linear-gradient(90deg,${T.hbar},${T.green},${T.amber})`}}/>
+      <div style={{marginBottom:'20px',paddingTop:'8px'}}>
+        <div style={{fontSize:'11px',fontFamily:T.mono,color:T.dim,letterSpacing:'1.5px',fontWeight:600,marginBottom:'8px'}}>WHAT 100s BRINGS TO HBAR</div>
+        <div style={{fontSize:'22px',fontWeight:800,color:T.text,fontFamily:T.display,lineHeight:1.3}}>
+          New derivatives liquidity.<br/>
+          <span style={{color:T.hbar}}>Bigger positions. Better risk management.</span>
+        </div>
+        <div style={{fontSize:'13px',color:T.muted,lineHeight:1.7,marginTop:'10px',maxWidth:'720px'}}>
+          100s creates the first probability derivatives market for HBAR — new liquidity through instruments that do not exist today. When institutions and whales can hedge, they size up. When they size up, the entire ecosystem benefits. <span style={{color:T.hbar,fontWeight:600}}>An infrastructure partnership, not a listing fee.</span>
+        </div>
+      </div>
+
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:'16px'}}>
+        {[
+          {
+            icon:Layers,
+            title:'Derivatives Risk Surface',
+            color:T.hbar,
+            borderColor:T.hbarBdr,
+            bgColor:T.hbarG,
+            headline:'The probability and implied vol surface HBAR doesn\u2019t have.',
+            points:[
+              'Touch and Settle Over contracts across every strike, horizon, and direction',
+              'Institutional-grade risk data — the same infrastructure BTC and ETH have on Deribit and CME',
+              'A tradable surface that anchors fair value expectations and supports tighter pricing',
+            ],
+          },
+          {
+            icon:Activity,
+            title:'Event Intelligence',
+            color:T.green,
+            borderColor:T.borderA,
+            bgColor:T.greenG,
+            headline:'Every trade generates signal. Every signal builds the HBAR narrative.',
+            points:[
+              '\u201C100s implies 42% chance the Grayscale HBAR ETF is approved within 180 days\u201D — probability data that flows into research and media',
+              'Real-time probability surfaces become the reference for HBAR event risk across the ecosystem',
+              'Organic, continuous mindshare for Hedera that no marketing budget can replicate',
+            ],
+          },
+          {
+            icon:Shield,
+            title:'Risk Liquidity',
+            color:T.amber,
+            borderColor:'rgba(255,179,0,0.25)',
+            bgColor:'rgba(255,179,0,0.06)',
+            headline:'Institutions need hedging tools to take bigger positions.',
+            points:[
+              'Without derivatives, position size is constrained by unhedgeable risk — 100s removes that constraint',
+              'ETF holders, whales, and funds can hedge specific outcomes: ETF expansion, council events, RWA milestones',
+              'More risk instruments \u2192 more participants \u2192 deeper liquidity \u2192 more confidence in HBAR',
+            ],
+          },
+        ].map((pillar,i)=>{
+          const I = pillar.icon;
+          return <div key={i} style={{padding:'20px',background:`linear-gradient(135deg,${pillar.bgColor},transparent)`,borderRadius:T.r,border:`1px solid ${pillar.borderColor}`,position:'relative'}}>
+            <div style={{display:'flex',alignItems:'center',gap:'10px',marginBottom:'12px'}}>
+              <div style={{width:'36px',height:'36px',borderRadius:'8px',background:`${pillar.color}18`,display:'flex',alignItems:'center',justifyContent:'center',border:`1px solid ${pillar.borderColor}`}}>
+                <I size={18} color={pillar.color}/>
+              </div>
+              <div style={{fontSize:'14px',fontWeight:700,color:pillar.color,fontFamily:T.font}}>{pillar.title}</div>
+            </div>
+            <div style={{fontSize:'12px',fontWeight:600,color:T.text,lineHeight:1.5,marginBottom:'12px'}}>{pillar.headline}</div>
+            <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+              {pillar.points.map((pt,j)=>(
+                <div key={j} style={{display:'flex',gap:'8px',alignItems:'flex-start'}}>
+                  <div style={{width:'4px',height:'4px',borderRadius:'50%',background:pillar.color,marginTop:'6px',flexShrink:0}}/>
+                  <div style={{fontSize:'11px',color:T.muted,lineHeight:1.6}}>{pt}</div>
+                </div>
+              ))}
+            </div>
+          </div>;
+        })}
+      </div>
+    </Card>
+
+    <div style={{height:'16px'}}/>
+
+    <Card>
+      <Label icon={BarChart3}>CANARY HBAR ETF (HBR) — THE INSTITUTIONAL BRIDGE</Label>
+      <div style={{display:'flex',gap:'24px',flexWrap:'wrap'}}>
+        <div style={{flex:'1 1 300px'}}>
+          <div style={{display:'flex',gap:'20px',flexWrap:'wrap',marginBottom:'16px'}}>
+            <Stat label="HBAR SPOT" value="$0.1036" color={T.hbar}/>
+            <Stat label="MARKET CAP" value="$4.5B" color={T.text}/>
+            <Stat label="CMC RANK" value="#24" color={T.text}/>
+            <Stat label="ETF AUM" value="~$50M" color={T.amber} sub="~485M HBAR held"/>
+            <Stat label="52W HIGH" value="$0.401" color={T.red} sub="Jan 17, 2025"/>
+            <Stat label="FROM ATH" value="-82%" color={T.red}/>
+          </div>
+          <div style={{height:'180px'}}>
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={ETF_DATA} margin={{top:10,right:10,bottom:5,left:10}}>
+                <CartesianGrid stroke="rgba(255,255,255,0.03)" vertical={false}/>
+                <XAxis dataKey="d" tick={{fontSize:9,fill:T.dim,fontFamily:T.mono}}/>
+                <YAxis yAxisId="price" tick={{fontSize:9,fill:T.dim,fontFamily:T.mono}} domain={[0,0.2]}/>
+                <YAxis yAxisId="holdings" orientation="right" tick={{fontSize:9,fill:T.amber,fontFamily:T.mono}} domain={[0,600]}/>
+                <Tooltip contentStyle={{background:T.raised,border:`1px solid ${T.border}`,borderRadius:T.rs,fontFamily:T.mono,fontSize:'11px'}}/>
+                <Bar yAxisId="holdings" dataKey="etfHoldings" fill={T.amber} fillOpacity={0.3} name="ETF HBAR Holdings (M)"/>
+                <Line yAxisId="price" dataKey="price" stroke={T.hbar} strokeWidth={2} dot={{r:3}} name="HBAR Price"/>
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+        <div style={{flex:'1 1 260px'}}>
+          <div style={{padding:'16px',background:T.raised,borderRadius:T.r,border:`1px solid ${T.border}`,marginBottom:'12px'}}>
+            <div style={{fontSize:'12px',color:T.muted,lineHeight:1.7}}>
+              Hedera became the <span style={{color:T.hbar,fontWeight:600}}>third crypto to receive US spot ETF approval</span> (October 2025), after BTC and ETH. The Canary HBAR ETF holds ~1.1% of circulating supply. 15 additional HBAR-referencing ETF filings from Grayscale, 21Shares, T. Rowe Price, KraneShares, and others are in the pipeline — yet there are no derivatives markets to hedge this institutional exposure.
+            </div>
+          </div>
+          <div style={{padding:'16px',background:`linear-gradient(135deg,${T.hbarG},transparent)`,borderRadius:T.r,border:`1px solid ${T.hbarBdr}`,marginBottom:'12px'}}>
+            <div style={{fontSize:'12px',fontWeight:700,color:T.hbar,marginBottom:'8px'}}>The infrastructure gap</div>
+            <div style={{fontSize:'12px',color:T.muted,lineHeight:1.7}}>
+              ETF investors have no way to hedge downside. Ecosystem builders cannot express views on specific milestones. Institutions cannot size positions without risk management tools. Perpetual futures exist on Binance, OKX, and Bybit — but no lit options market anywhere. 100s fills this gap with bounded 0-100 probability instruments across every meaningful strike and horizon.
+            </div>
+          </div>
+          <div style={{padding:'16px',background:`linear-gradient(135deg,${T.greenG},transparent)`,borderRadius:T.r,border:`1px solid ${T.borderA}`}}>
+            <div style={{fontSize:'12px',fontWeight:700,color:T.green,marginBottom:'8px'}}>Enterprise governance = institutional confidence</div>
+            <div style={{fontSize:'12px',color:T.muted,lineHeight:1.7}}>
+              Google, IBM, Boeing, Deutsche Telekom, FedEx, Standard Bank, Nomura, LG Electronics — the Hedera Governing Council reads like a Fortune 500 board. This enterprise credibility, combined with derivatives infrastructure from 100s, creates the conditions for deeper institutional participation.
+            </div>
+          </div>
+        </div>
+      </div>
+    </Card>
+
+    <div style={{height:'16px'}}/>
+
+    <Card>
+      <Label icon={Globe}>HEDERA NETWORK SNAPSHOT — ENTERPRISE-GRADE AT SCALE</Label>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:'12px'}}>
+        {[
+          {l:'MAINNET TXN',v:'71B+',c:T.hbar,s:'All-time transactions'},
+          {l:'DAILY TPS',v:'800+',c:T.text,s:'Avg sustained throughput'},
+          {l:'STAKING APY',v:'~6.5%',c:T.green,s:'Max annual yield'},
+          {l:'CIRCULATING',v:'43B / 50B',c:T.text,s:'86% of max supply'},
+          {l:'TVL',v:'$208M',c:T.amber,s:'+141% year-over-year'},
+          {l:'SPOT ETF',v:'HBR',c:T.hbar,s:'Canary \u00b7 Oct 2025'},
+          {l:'RWA SETTLED',v:'$10B+',c:T.green,s:'On-chain settlements'},
+          {l:'ETF FILINGS',v:'15+',c:T.amber,s:'Pending SEC review'},
+        ].map((s,i)=>(
+          <div key={i} style={{padding:'12px',background:T.raised,borderRadius:T.rs,border:`1px solid ${T.border}`}}>
+            <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono,letterSpacing:'0.5px'}}>{s.l}</div>
+            <div style={{fontSize:'16px',fontWeight:700,color:s.c,fontFamily:T.mono,marginTop:'4px'}}>{s.v}</div>
+            <div style={{fontSize:'9px',color:T.dim,marginTop:'2px'}}>{s.s}</div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  </>;
+};
+
+// ============ TAB 2: PIX ENGINE ============
+const T2_PIX = () => {
+  const [hbarIV,setHbarIV]=useState(75);
+  const [dir,setDir]=useState('DOWN');
+  const [regime,setRegime]=useState(null);
+  const spot = 0.1036;
+
+  const surfaceData = useMemo(()=>{
+    const bps = dir==='DOWN'?[3,5,7,10,15,20,30,50]:[3,5,7,10,15,20,30,50,75,100,150,200,300];
+    return bps.map(bp=>({
+      bp, strike: dir==='DOWN'?`$${(spot*(1-bp/100)).toFixed(4)}`:`$${(spot*(1+bp/100)).toFixed(4)}`,
+      label:`${dir==='DOWN'?'-':'+'}${bp}%`,
+      ...Object.fromEntries(PIX_TENORS.map(t=>[`c${t}`,+hbarPixCash(hbarIV,bp,t,dir).toFixed(2)])),
+      ...Object.fromEntries(PIX_TENORS.map(t=>[`f${t}`,+hbarPixFV(hbarIV,bp,t,dir).toFixed(2)])),
+      ...Object.fromEntries(PIX_TENORS.map(t=>[`v${t}`,+hbarPixVRP(hbarIV,bp,t,dir).toFixed(2)])),
+    }));
+  },[hbarIV,dir]);
+
+  const [calcBp,setCalcBp]=useState(10);
+  const [calcDays,setCalcDays]=useState(30);
+  const calcDir = dir;
+  const calcCash = hbarPixCash(hbarIV,calcBp,calcDays,calcDir);
+  const calcFV = hbarPixFV(hbarIV,calcBp,calcDays,calcDir);
+  const calcVRP = calcCash - calcFV;
+  const calcStrip = hbarStripVol(hbarIV,calcBp,calcDays,calcDir);
+  const calcVRPScalar = getCryptoVRPScalar(calcDir,calcBp);
+
+  const probColor = (v)=> v>60?T.green : v>30?T.hbar : v>10?T.amber : T.dim;
+  const vrpColor = (v)=> v>5?T.green : v>2?'rgba(0,200,83,0.7)' : v>0?T.dim : T.red;
+
+  return <>
+    <Card>
+      <Label icon={Calculator} color={T.hbar}>PIX ENGINE — HBAR PROBABILITY INDEX</Label>
+      <div style={{display:'flex',gap:'16px',flexWrap:'wrap',marginBottom:'16px',alignItems:'flex-end'}}>
+        <div>
+          <div style={{fontSize:'10px',color:T.dim,fontFamily:T.mono,marginBottom:'6px'}}>DIRECTION</div>
+          <div style={{display:'flex',gap:'6px'}}>
+            <Pill active={dir==='DOWN'} onClick={()=>setDir('DOWN')} color={T.red}>Downside</Pill>
+            <Pill active={dir==='UP'} onClick={()=>setDir('UP')} color={T.hbar}>Upside</Pill>
+          </div>
+        </div>
+        <div style={{flex:'0 0 200px'}}>
+          <div style={{fontSize:'10px',color:T.dim,fontFamily:T.mono,marginBottom:'6px'}}>HBAR IMPLIED VOL: <span style={{color:T.hbar,fontWeight:700}}>{hbarIV}%</span></div>
+          <input type="range" min={30} max={300} value={hbarIV} onChange={e=>setHbarIV(+e.target.value)} style={{width:'100%'}}/>
+          <div style={{display:'flex',justifyContent:'space-between',fontSize:'8px',color:T.dim,fontFamily:T.mono}}><span>30%</span><span>300%</span></div>
+        </div>
+        <div style={{fontSize:'11px',color:T.dim,fontFamily:T.mono,padding:'6px 12px',background:T.raised,borderRadius:T.rs}}>
+          HBAR: <span style={{color:T.hbar,fontWeight:700}}>$0.1036</span> &nbsp;|&nbsp; IV: <span style={{color:T.amber,fontWeight:700}}>{hbarIV}%</span>
+        </div>
+      </div>
+
+      {/* PROBABILITY SURFACE */}
+      <div style={{fontSize:'10px',fontFamily:T.mono,color:T.dim,letterSpacing:'0.5px',marginBottom:'8px'}}>PIX CASH INDEX — FIRST-PASSAGE PROBABILITY SURFACE ({dir}SIDE)</div>
+      <div style={{overflowX:'auto',marginBottom:'16px'}}>
+        <table style={{width:'100%',borderCollapse:'separate',borderSpacing:'2px',fontSize:'10px',fontFamily:T.mono}}>
+          <thead><tr>
+            <th style={{padding:'6px 8px',textAlign:'left',color:T.dim,fontSize:'8px'}}>BARRIER</th>
+            <th style={{padding:'6px 8px',textAlign:'left',color:T.dim,fontSize:'8px'}}>STRIKE</th>
+            {PIX_TENORS.map(t=><th key={t} style={{padding:'6px 4px',textAlign:'center',color:T.dim,fontSize:'8px'}}>{t}D</th>)}
+          </tr></thead>
+          <tbody>{surfaceData.map((row,i)=>(
+            <tr key={i}>
+              <td style={{padding:'5px 8px',color:dir==='DOWN'?T.red:T.hbar,fontWeight:600,fontSize:'10px'}}>{row.label}</td>
+              <td style={{padding:'5px 8px',color:T.muted,fontSize:'9px'}}>{row.strike}</td>
+              {PIX_TENORS.map(t=>{
+                const v=row[`c${t}`];
+                return <td key={t} style={{padding:'5px 4px',textAlign:'center',color:probColor(v),fontWeight:600,borderRadius:'3px',fontSize:'10px',background:v>50?'rgba(0,200,83,0.12)':v>20?'rgba(130,89,239,0.08)':'transparent'}}>
+                  {v.toFixed(1)}
+                </td>;
+              })}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+
+      {/* CALCULATOR */}
+      <div style={{display:'flex',gap:'16px',flexWrap:'wrap',marginBottom:'16px'}}>
+        <div style={{flex:'1 1 300px',padding:'16px',background:T.raised,borderRadius:T.r,border:`1px solid ${T.hbarBdr}`}}>
+          <div style={{fontSize:'10px',fontFamily:T.mono,color:T.dim,letterSpacing:'0.5px',marginBottom:'12px'}}>PIX CALCULATOR</div>
+          <div style={{display:'flex',gap:'16px',marginBottom:'12px',flexWrap:'wrap'}}>
+            <div style={{flex:'1 1 100px'}}>
+              <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono,marginBottom:'4px'}}>BARRIER %</div>
+              <input type="range" min={1} max={dir==='UP'?300:50} value={calcBp} onChange={e=>setCalcBp(+e.target.value)} style={{width:'100%'}}/>
+              <div style={{fontSize:'14px',fontWeight:700,color:T.hbar,fontFamily:T.mono}}>{calcBp}%</div>
+            </div>
+            <div style={{flex:'1 1 100px'}}>
+              <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono,marginBottom:'4px'}}>DAYS</div>
+              <input type="range" min={1} max={180} value={calcDays} onChange={e=>setCalcDays(+e.target.value)} style={{width:'100%'}}/>
+              <div style={{fontSize:'14px',fontWeight:700,color:T.hbar,fontFamily:T.mono}}>{calcDays}D</div>
+            </div>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'10px'}}>
+            <div style={{padding:'10px',background:T.bg,borderRadius:T.rs}}>
+              <div style={{fontSize:'8px',color:T.dim,fontFamily:T.mono}}>PIX CASH</div>
+              <div style={{fontSize:'22px',fontWeight:800,color:T.hbar,fontFamily:T.mono}}>{calcCash.toFixed(2)}</div>
+            </div>
+            <div style={{padding:'10px',background:T.bg,borderRadius:T.rs}}>
+              <div style={{fontSize:'8px',color:T.dim,fontFamily:T.mono}}>PIX FAIR VALUE</div>
+              <div style={{fontSize:'22px',fontWeight:800,color:T.green,fontFamily:T.mono}}>{calcFV.toFixed(2)}</div>
+            </div>
+            <div style={{padding:'10px',background:T.bg,borderRadius:T.rs}}>
+              <div style={{fontSize:'8px',color:T.dim,fontFamily:T.mono}}>VRP SPREAD</div>
+              <div style={{fontSize:'22px',fontWeight:800,color:calcVRP>=0?T.green:T.red,fontFamily:T.mono}}>{calcVRP.toFixed(2)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* VRP SURFACE */}
+      <div style={{fontSize:'10px',fontFamily:T.mono,color:T.dim,letterSpacing:'0.5px',marginBottom:'8px'}}>VRP SURFACE — ANNUALIZED CARRY ({dir}SIDE)</div>
+      <div style={{overflowX:'auto',marginBottom:'16px'}}>
+        <table style={{width:'100%',borderCollapse:'separate',borderSpacing:'2px',fontSize:'10px',fontFamily:T.mono}}>
+          <thead><tr>
+            <th style={{padding:'6px 8px',textAlign:'left',color:T.dim,fontSize:'8px'}}>BARRIER</th>
+            {PIX_TENORS.map(t=><th key={t} style={{padding:'6px 4px',textAlign:'center',color:T.dim,fontSize:'8px'}}>{t}D</th>)}
+          </tr></thead>
+          <tbody>{surfaceData.map((row,i)=>(
+            <tr key={i}>
+              <td style={{padding:'5px 8px',color:dir==='DOWN'?T.red:T.hbar,fontWeight:600,fontSize:'10px'}}>{row.label}</td>
+              {PIX_TENORS.map(t=>{
+                const v=row[`v${t}`];
+                return <td key={t} style={{padding:'5px 4px',textAlign:'center',color:vrpColor(v),fontWeight:600,borderRadius:'3px',fontSize:'10px'}}>
+                  {v.toFixed(1)}
+                </td>;
+              })}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+
+      {/* REGIME ANALYSIS */}
+      <div style={{fontSize:'10px',fontFamily:T.mono,color:T.dim,letterSpacing:'0.5px',marginBottom:'8px'}}>REGIME ANALYSIS — PIX DN10% 30D ACROSS VOL REGIMES</div>
+      <div style={{display:'flex',gap:'8px',marginBottom:'12px',flexWrap:'wrap'}}>
+        {CRYPTO_REGIMES.map((r,i)=>(
+          <Pill key={i} active={regime===i} onClick={()=>{setRegime(regime===i?null:i);if(regime!==i)setHbarIV(r.iv);}} color={T.hbar}>
+            {r.label} ({r.range})
+          </Pill>
+        ))}
+      </div>
+      {regime!==null&&<div style={{padding:'12px 16px',background:T.raised,borderRadius:T.rs,border:`1px solid ${T.hbarBdr}`,marginBottom:'12px'}}>
+        <div style={{fontSize:'12px',color:T.hbar,fontWeight:700,marginBottom:'4px'}}>{CRYPTO_REGIMES[regime].label} Regime — IV {CRYPTO_REGIMES[regime].iv}%</div>
+        <div style={{fontSize:'11px',color:T.muted,lineHeight:1.6}}>{CRYPTO_REGIMES[regime].desc}</div>
+      </div>}
+      <div style={{height:'200px'}}>
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={CRYPTO_REGIMES.map(r=>({
+            regime:r.label,cash:+hbarPixCash(r.iv,10,30,'DOWN').toFixed(1),fv:+hbarPixFV(r.iv,10,30,'DOWN').toFixed(1),vrp:+hbarPixVRP(r.iv,10,30,'DOWN').toFixed(1),
+          }))} margin={{top:10,right:10,bottom:5,left:10}}>
+            <CartesianGrid stroke="rgba(255,255,255,0.03)" vertical={false}/>
+            <XAxis dataKey="regime" tick={{fontSize:10,fill:T.dim,fontFamily:T.mono}}/>
+            <YAxis tick={{fontSize:9,fill:T.dim,fontFamily:T.mono}} domain={[0,'auto']}/>
+            <Tooltip contentStyle={{background:T.raised,border:`1px solid ${T.border}`,borderRadius:T.rs,fontFamily:T.mono,fontSize:'11px'}}/>
+            <Bar dataKey="cash" fill={T.hbar} fillOpacity={0.6} name="PIX Cash" radius={[4,4,0,0]}/>
+            <Bar dataKey="fv" fill={T.green} fillOpacity={0.6} name="PIX Fair Value" radius={[4,4,0,0]}/>
+            <Line dataKey="vrp" stroke={T.amber} strokeWidth={2} dot={{r:4,fill:T.amber}} name="VRP Spread"/>
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </Card>
+  </>;
+};
+
+// ============ TAB 3: HBAR EVENT CONTRACTS ============
+const T3_Events = () => {
+  const contracts = [
+    // Price Level Contracts
+    {cat:'PRICE',event:'HBAR Touch $0.0725 (-30%)',dte:90,yes:28.0,type:'down',cap:'Downside hedge for ETF holders and ecosystem builders. Defined cost protection against another leg down.',who:'HBR ETF holders, institutions, risk managers'},
+    {cat:'PRICE',event:'HBAR Touch $0.0500 (-52%)',dte:180,yes:18.0,type:'down',cap:'Deep tail protection. The insurance contract that pays in a crypto-wide contagion event.',who:'Macro shorts, tail hedgers, crisis traders'},
+    {cat:'PRICE',event:'HBAR Touch $0.15 (+45%)',dte:30,yes:22.0,type:'up',cap:'Near-term bullish expression. Leveraged upside without perpetual liquidation risk.',who:'HBAR bulls, ecosystem believers, momentum traders'},
+    {cat:'PRICE',event:'HBAR Touch $0.20 (+93%)',dte:90,yes:30.0,type:'up',cap:'Medium-term recovery bet. Prices the thesis that institutional catalysts drive re-rating.',who:'Crypto traders, enterprise adoption bulls'},
+    {cat:'PRICE',event:'HBAR Touch $0.40 (ATH Zone)',dte:180,yes:15.0,type:'up',cap:'The ATH recovery contract. Full-cycle conviction bet on Hedera\u2019s institutional trajectory.',who:'Long-term HBAR holders, conviction traders'},
+    // ETF Pipeline
+    {cat:'ETF',event:'Grayscale HBAR ETF Approved',dte:180,yes:42.0,type:'event',cap:'Pure regulatory event probability. Direct exposure to ETF approval without holding spot HBAR.',who:'Event-driven funds, regulatory watchers'},
+    {cat:'ETF',event:'3+ HBAR ETFs Trading',dte:360,yes:35.0,type:'event',cap:'Multi-ETF milestone. Prices the depth of institutional access infrastructure.',who:'ETF analysts, macro allocators'},
+    {cat:'ETF',event:'HBR ETF AUM > $100M',dte:180,yes:28.0,type:'event',cap:'Institutional adoption milestone. Validates demand for HBAR exposure through regulated vehicles.',who:'Institutional allocators, index funds'},
+    {cat:'ETF',event:'HBAR Staking ETF Approved',dte:360,yes:20.0,type:'event',cap:'Staking-enabled ETF — unique vs BTC ETFs. Prices regulatory innovation for yield-bearing crypto ETFs.',who:'Yield seekers, regulatory analysts'},
+    // Ecosystem Milestones
+    {cat:'ECO',event:'HBAR TVL > $500M',dte:180,yes:30.0,type:'event',cap:'DeFi growth milestone. Prices Hedera\u2019s on-chain adoption thesis in a single instrument.',who:'DeFi analysts, ecosystem funds'},
+    {cat:'ECO',event:'HBAR 100B Mainnet Transactions',dte:180,yes:55.0,type:'event',cap:'Network usage milestone. At 71B+ today, this prices sustained enterprise throughput growth.',who:'Network analysts, enterprise investors'},
+    {cat:'ECO',event:'HBAR RWA Settlements > $25B',dte:360,yes:40.0,type:'event',cap:'Real-world asset milestone. Prices Hedera\u2019s leadership in tokenized settlements.',who:'RWA analysts, institutional capital'},
+    // Institutional Events
+    {cat:'INST',event:'New Fortune 500 Council Member',dte:90,yes:55.0,type:'event',cap:'Governance expansion event. New council members signal growing enterprise commitment.',who:'Enterprise watchers, institutional traders'},
+    {cat:'INST',event:'Major Bank HBAR Integration',dte:360,yes:25.0,type:'event',cap:'Banking adoption milestone. Prices cross-border stablecoin and payment use cases.',who:'TradFi analysts, banking sector traders'},
+  ];
+
+  const [filter,setFilter]=useState('ALL');
+  const filtered = filter==='ALL' ? contracts : contracts.filter(c=>c.cat===filter);
+  const cats = [
+    {id:'ALL',label:'All Markets',count:contracts.length},
+    {id:'PRICE',label:'Price Levels',count:contracts.filter(c=>c.cat==='PRICE').length},
+    {id:'ETF',label:'ETF Pipeline',count:contracts.filter(c=>c.cat==='ETF').length},
+    {id:'ECO',label:'Ecosystem',count:contracts.filter(c=>c.cat==='ECO').length},
+    {id:'INST',label:'Institutional',count:contracts.filter(c=>c.cat==='INST').length},
+  ];
+
+  return <>
+    <Card>
+      <Label icon={Zap} color={T.hbar}>EVENT MARKETS — CONTRACTS THAT BRING NEW CAPITAL</Label>
+      <div style={{display:'flex',gap:'24px',flexWrap:'wrap',marginBottom:'16px'}}>
+        <div style={{flex:'1 1 400px'}}>
+          <div style={{fontSize:'13px',color:T.muted,lineHeight:1.7}}>
+            Every contract below is designed to attract a <span style={{color:T.hbar,fontWeight:600}}>specific type of capital</span> that does not currently participate in the HBAR ecosystem. Not generic bets — targeted instruments that bring ETF analysts, event-driven funds, DeFi researchers, enterprise watchers, and macro allocators into the market. Each new participant deepens liquidity for everyone.
+          </div>
+        </div>
+        <div style={{flex:'0 0 auto'}}>
+          <div style={{padding:'14px 18px',background:`linear-gradient(135deg,${T.hbarG},transparent)`,borderRadius:T.r,border:`1px solid ${T.hbarBdr}`}}>
+            <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono,letterSpacing:'1px',marginBottom:'4px'}}>THE DERIVATIVES GAP</div>
+            <div style={{fontSize:'12px',color:T.hbar,fontWeight:700,lineHeight:1.5}}>Live spot ETF. $4.5B market cap. Zero options.</div>
+            <div style={{fontSize:'11px',color:T.muted,lineHeight:1.5,marginTop:'4px'}}>HBAR has perpetual futures on Binance and OKX but no options market on any exchange. 100s builds the derivatives risk surface that institutions need to deploy larger positions.</div>
+          </div>
+        </div>
+      </div>
+
+      <div style={{display:'flex',gap:'4px',marginBottom:'16px',flexWrap:'wrap'}}>
+        {cats.map(f=>(
+          <Pill key={f.id} active={filter===f.id} onClick={()=>setFilter(f.id)} color={T.hbar}>{f.label} ({f.count})</Pill>
+        ))}
+      </div>
+
+      <div style={{overflowX:'auto'}}>
+        <table style={{width:'100%',borderCollapse:'collapse',fontSize:'11px',fontFamily:T.mono}}>
+          <thead>
+            <tr style={{borderBottom:`1px solid ${T.border}`}}>
+              <th style={{padding:'8px 10px',textAlign:'left',color:T.dim,fontSize:'9px',letterSpacing:'0.5px',width:'30%'}}>EVENT</th>
+              <th style={{padding:'8px 10px',textAlign:'center',color:T.dim,fontSize:'9px',letterSpacing:'0.5px',width:'5%'}}>DTE</th>
+              <th style={{padding:'8px 10px',textAlign:'right',color:T.green,fontSize:'9px',letterSpacing:'0.5px',width:'7%'}}>YES</th>
+              <th style={{padding:'8px 10px',textAlign:'right',color:T.red,fontSize:'9px',letterSpacing:'0.5px',width:'7%'}}>NO</th>
+              <th style={{padding:'8px 10px',textAlign:'left',color:T.dim,fontSize:'9px',letterSpacing:'0.5px',width:'32%'}}>NEW CAPITAL ATTRACTED</th>
+              <th style={{padding:'8px 10px',textAlign:'left',color:T.dim,fontSize:'9px',letterSpacing:'0.5px',width:'19%'}}>WHO TRADES THIS</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((c,i)=>(
+              <tr key={i} style={{borderBottom:`1px solid ${T.border}`}}>
+                <td style={{padding:'8px 10px',color:c.type==='down'?T.red:c.type==='up'?T.hbar:T.green,fontWeight:600,fontSize:'12px'}}>{c.event}</td>
+                <td style={{padding:'8px 10px',textAlign:'center',color:T.text,fontWeight:500}}>{c.dte}</td>
+                <td style={{padding:'8px 10px',textAlign:'right',color:T.green,fontWeight:700,fontSize:'12px'}}>{c.yes.toFixed(1)}</td>
+                <td style={{padding:'8px 10px',textAlign:'right',color:T.red,fontWeight:700,fontSize:'12px'}}>{(100 - c.yes).toFixed(1)}</td>
+                <td style={{padding:'8px 10px',color:T.muted,fontSize:'10px',lineHeight:1.4}}>{c.cap}</td>
+                <td style={{padding:'8px 10px',color:T.dim,fontSize:'9px',lineHeight:1.4}}>{c.who}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+
+    <div style={{height:'16px'}}/>
+
+    <Card style={{background:`linear-gradient(135deg,${T.surface},${T.hbarG})`}}>
+      <Label icon={Activity} color={T.green}>EVENT INTELLIGENCE — SIGNAL THAT COMPOUNDS</Label>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))',gap:'12px'}}>
+        <div style={{padding:'14px 16px',background:T.raised,borderRadius:T.rs,border:`1px solid ${T.hbarBdr}`}}>
+          <div style={{fontSize:'10px',color:T.dim,fontFamily:T.mono,letterSpacing:'0.5px',marginBottom:'4px'}}>REAL-TIME PROBABILITY DATA</div>
+          <div style={{fontSize:'13px',fontWeight:700,color:T.hbar,marginBottom:'6px'}}>"100s implies 42% probability Grayscale HBAR ETF approved within 180 days."</div>
+          <div style={{fontSize:'11px',color:T.muted,lineHeight:1.5}}>This quote appears in research reports, investor decks, and media coverage. It's free, continuous, organic mindshare for Hedera — generated by market activity, not marketing spend.</div>
+        </div>
+        <div style={{padding:'14px 16px',background:T.raised,borderRadius:T.rs,border:`1px solid ${T.borderA}`}}>
+          <div style={{fontSize:'10px',color:T.dim,fontFamily:T.mono,letterSpacing:'0.5px',marginBottom:'4px'}}>ENTERPRISE MILESTONE SURFACE</div>
+          <div style={{fontSize:'13px',fontWeight:700,color:T.green,marginBottom:'6px'}}>Hedera's adoption story becomes tradable</div>
+          <div style={{fontSize:'11px',color:T.muted,lineHeight:1.5}}>RWA settlement targets. TVL milestones. Council expansion. ETF pipeline probability. Not just a single number — a surface of expectations across time that tracks real ecosystem progress.</div>
+        </div>
+        <div style={{padding:'14px 16px',background:T.raised,borderRadius:T.rs,border:`1px solid ${T.border}`}}>
+          <div style={{fontSize:'10px',color:T.dim,fontFamily:T.mono,letterSpacing:'0.5px',marginBottom:'4px'}}>CAPITAL MAGNET</div>
+          <div style={{fontSize:'13px',fontWeight:700,color:T.amber,marginBottom:'6px'}}>Every contract attracts a new participant type</div>
+          <div style={{fontSize:'11px',color:T.muted,lineHeight:1.5}}>ETF analysts trade approval probability. DeFi researchers trade TVL milestones. Enterprise watchers trade council expansion. Macro traders trade tail risk. Each brings capital, liquidity, and attention to the ecosystem.</div>
+        </div>
+      </div>
+    </Card>
+  </>;
+};
+
+// ============ TAB 4: KEEP IT 100s ============
+const T4_Opportunity = () => {
+  return <>
+    <Card style={{background:`linear-gradient(135deg,${T.surface},${T.greenG})`}}>
+      <Label icon={Globe} color={T.green}>PROBABILITY CAPITAL MARKETS</Label>
+      <div style={{display:'flex',gap:'24px',flexWrap:'wrap'}}>
+        <div style={{flex:'1 1 420px',minWidth:'300px'}}>
+          <div style={{fontSize:'28px',fontWeight:800,color:T.text,fontFamily:T.display,lineHeight:1.3,marginBottom:'16px'}}>
+            The derivatives toolkit<br/>has been incomplete.
+          </div>
+          <div style={{fontSize:'13px',color:T.muted,lineHeight:1.8,marginBottom:'16px'}}>
+            Futures price direction. Options price volatility. Swaps price term structure. But trillions in economic value hinge on discrete outcomes — events that either happen or don't. Central bank decisions, ETF approvals, earnings, elections, live sports. Until now, the only way to express a view on event risk was to translate it through volatility or term structure. An approximation. Never the native instrument.
+          </div>
+          <div style={{fontSize:'13px',color:T.muted,lineHeight:1.8}}>
+            <span style={{color:T.green,fontWeight:600}}>100s is the native instrument for event risk.</span> Simple 0-100 contracts where price equals probability. Settlement is binary: 100 if it happened, 0 if it didn't. No translation through volatility. No approximation through term structure. Direct exposure to whether specific things happen.
+          </div>
+        </div>
+        <div style={{flex:'1 1 320px',minWidth:'280px'}}>
+          <div style={{fontSize:'10px',color:T.dim,fontFamily:T.mono,letterSpacing:'1px',marginBottom:'12px'}}>THE DERIVATIVES TOOLKIT</div>
+          <div style={{display:'grid',gap:'8px'}}>
+            {[
+              {risk:'Directional Risk',instrument:'Futures, Forwards',prices:'Where price goes',color:T.dim,active:false},
+              {risk:'Volatility Risk',instrument:'Options, Variance Swaps',prices:'How much price moves',color:T.dim,active:false},
+              {risk:'Term Structure Risk',instrument:'Swaps, Calendars',prices:'When and how rates evolve',color:T.dim,active:false},
+              {risk:'Event Risk',instrument:'100s Probability Contracts',prices:'Whether things happen',color:T.green,active:true},
+            ].map((row,i)=>(
+              <div key={i} style={{padding:'12px 14px',background:row.active?T.greenD:T.raised,borderRadius:T.rs,border:`1px solid ${row.active?T.borderA:T.border}`,display:'flex',gap:'12px',alignItems:'center'}}>
+                <div style={{flex:'1'}}>
+                  <div style={{fontSize:'11px',fontWeight:700,color:row.active?T.green:T.muted}}>{row.risk}</div>
+                  <div style={{fontSize:'10px',color:row.active?T.green:T.dim,fontFamily:T.mono,marginTop:'2px'}}>{row.instrument}</div>
+                </div>
+                <div style={{fontSize:'10px',color:row.active?T.text:T.dim,textAlign:'right',maxWidth:'140px'}}>{row.prices}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{marginTop:'12px',padding:'10px 14px',background:T.raised,borderRadius:T.rs,border:`1px solid ${T.border}`}}>
+            <div style={{fontSize:'11px',color:T.muted,lineHeight:1.6}}>
+              100s is more than a prediction market. We are a <span style={{color:T.green,fontWeight:600}}>probability derivatives exchange</span> — the first unified exchange, clearinghouse, and data standard for real-time event risk.
+            </div>
+          </div>
+        </div>
+      </div>
+    </Card>
+
+    <div style={{height:'16px'}}/>
+
+    <Card>
+      <Label icon={Layers} color={T.green}>THE HORIZONTAL LAYER</Label>
+      <div style={{fontSize:'13px',color:T.muted,lineHeight:1.8,marginBottom:'16px',maxWidth:'700px'}}>
+        100s is not building for one market. The same probability infrastructure extends to every asset class, every event type, every outcome with a definable resolution. What we build for HBAR, we build for everything.
+      </div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:'12px'}}>
+        {[
+          {market:'Crypto Derivatives',size:'$3-5T monthly',detail:'Probability surfaces for tokens with no options markets. The first derivatives risk layer for assets outside BTC and ETH.',icon:TrendingUp,color:T.hbar},
+          {market:'Digital Asset Treasuries',size:'$100B+ market cap',detail:'mNAV contracts, treasury milestones, corporate events. MSTR, BMNR, SBET, FORD, SUIG — the entire DAT category.',icon:DollarSign,color:T.amber},
+          {market:'Sports',size:'$1T+ annually',detail:'Exchange model for live betting. 1% fees vs 4-10%. Two-sided order books where the market is the calculation.',icon:Activity,color:T.green},
+          {market:'Macro & Politics',size:'$44B+ prediction vol',detail:'FOMC probability, election markets, CPI prints. Institutional matching for events that move trillions.',icon:Globe,color:T.text},
+        ].map((m,i)=>{
+          const I = m.icon;
+          return <div key={i} style={{padding:'16px',background:T.raised,borderRadius:T.r,border:`1px solid ${T.border}`,borderTop:`3px solid ${m.color}`}}>
+            <div style={{display:'flex',alignItems:'center',gap:'8px',marginBottom:'8px'}}>
+              <I size={14} color={m.color}/>
+              <span style={{fontSize:'12px',fontWeight:700,color:m.color}}>{m.market}</span>
+            </div>
+            <div style={{fontSize:'14px',fontWeight:700,color:T.text,fontFamily:T.mono,marginBottom:'6px'}}>{m.size}</div>
+            <div style={{fontSize:'11px',color:T.muted,lineHeight:1.5}}>{m.detail}</div>
+          </div>;
+        })}
+      </div>
+    </Card>
+
+    <div style={{height:'16px'}}/>
+
+    <Card style={{border:`1px solid ${T.borderA}`,background:`linear-gradient(135deg,${T.surface},${T.greenG})`}}>
+      <Label icon={Shield} color={T.green}>THE INVESTMENT OPPORTUNITY</Label>
+      <div style={{display:'flex',gap:'32px',flexWrap:'wrap',marginBottom:'20px'}}>
+        <div style={{flex:'1 1 340px'}}>
+          <div style={{fontSize:'24px',fontWeight:800,color:T.text,fontFamily:T.display,lineHeight:1.3,marginBottom:'16px'}}>
+            Pre-launch Seed SAFE<br/>
+            <span style={{color:T.green}}>$10.5M post-money</span>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'12px',marginBottom:'16px'}}>
+            {[
+              {l:'EQUITY',v:'10%',c:T.green,s:'of 100s Exchange'},
+              {l:'TOKEN SUPPLY',v:'4%',c:T.hbar,s:'of 100s token at TGE'},
+              {l:'RAISE',v:'$1.05M',c:T.text,s:'Available allocation'},
+              {l:'STATUS',v:'Pre-launch',c:T.amber,s:'Platform built. Launching Q1 2026.'},
+            ].map((s,i)=>(
+              <div key={i} style={{padding:'14px',background:T.raised,borderRadius:T.rs,border:`1px solid ${T.border}`}}>
+                <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono,letterSpacing:'0.5px'}}>{s.l}</div>
+                <div style={{fontSize:'22px',fontWeight:700,color:s.c,fontFamily:T.mono,marginTop:'4px'}}>{s.v}</div>
+                <div style={{fontSize:'9px',color:T.dim,marginTop:'2px'}}>{s.s}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={{flex:'1 1 340px'}}>
+          <div style={{fontSize:'10px',color:T.dim,fontFamily:T.mono,letterSpacing:'1px',marginBottom:'10px'}}>WHY NOW</div>
+          {[
+            {title:'Platform built',desc:'EP3 matching engine, blockchain settlement, MPC wallets, admin and surveillance tools — live and launch-ready.'},
+            {title:'Market makers committed',desc:'Primary market makers providing two-sided liquidity from day one with structured quoting obligations.'},
+            {title:'The convergence is happening',desc:'0DTE options are 55%+ of SPX volume. Live betting is 70-80% of sports wagering. Prediction markets hit $44B in 2025. The demand for direct event exposure is already here.'},
+            {title:'Data moat starts day one',desc:'Every trade generates probability data labeled against real outcomes. Every settlement calibrates accuracy. The Event Intelligence dataset compounds daily and cannot be replicated by later entrants.'},
+          ].map((item,i)=>(
+            <div key={i} style={{padding:'10px 12px',background:T.raised,borderRadius:T.rs,border:`1px solid ${T.border}`,marginBottom:'8px',display:'flex',gap:'10px',alignItems:'flex-start'}}>
+              <div style={{width:'4px',height:'4px',borderRadius:'50%',background:T.green,marginTop:'6px',flexShrink:0}}/>
+              <div>
+                <span style={{fontSize:'12px',fontWeight:700,color:T.green}}>{item.title}</span>
+                <span style={{fontSize:'11px',color:T.muted}}> — {item.desc}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Card>
+
+    <div style={{height:'16px'}}/>
+
+    <Card style={{background:`linear-gradient(135deg,${T.surface},${T.hbarG})`}}>
+      <div style={{textAlign:'center',padding:'24px 0'}}>
+        <div style={{fontSize:'11px',fontFamily:T.mono,color:T.dim,letterSpacing:'1.5px',marginBottom:'12px'}}>THE BOTTOM LINE</div>
+        <div style={{fontSize:'24px',fontWeight:800,color:T.text,fontFamily:T.display,lineHeight:1.4,maxWidth:'700px',margin:'0 auto 16px'}}>
+          Event risk is everywhere.<br/>The infrastructure to price it is just getting started.
+        </div>
+        <div style={{fontSize:'13px',color:T.muted,maxWidth:'620px',margin:'0 auto 24px',lineHeight:1.7}}>
+          100s completes the derivatives toolkit with native instruments for event risk — probability capital markets that serve crypto, sports, commodities, and macro through a single standard. HBAR is day one. Every market follows.
+        </div>
+        <div style={{display:'inline-flex',gap:'24px',padding:'18px 36px',background:T.raised,borderRadius:T.rl,border:`1px solid ${T.borderA}`}}>
+          <div style={{textAlign:'center'}}>
+            <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono}}>VALUATION</div>
+            <div style={{fontSize:'20px',fontWeight:700,color:T.green,fontFamily:T.mono}}>$10.5M</div>
+          </div>
+          <div style={{width:'1px',background:T.border}}/>
+          <div style={{textAlign:'center'}}>
+            <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono}}>EQUITY</div>
+            <div style={{fontSize:'20px',fontWeight:700,color:T.green,fontFamily:T.mono}}>10%</div>
+          </div>
+          <div style={{width:'1px',background:T.border}}/>
+          <div style={{textAlign:'center'}}>
+            <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono}}>TOKENS</div>
+            <div style={{fontSize:'20px',fontWeight:700,color:T.hbar,fontFamily:T.mono}}>4%</div>
+          </div>
+          <div style={{width:'1px',background:T.border}}/>
+          <div style={{textAlign:'center'}}>
+            <div style={{fontSize:'9px',color:T.dim,fontFamily:T.mono}}>LAUNCH</div>
+            <div style={{fontSize:'20px',fontWeight:700,color:T.amber,fontFamily:T.mono}}>Q1 2026</div>
+          </div>
+        </div>
+      </div>
+    </Card>
+  </>;
+};
+
+// ============ MAIN APP ============
+const TABS = [
+  {id:'opportunity',label:'The Opportunity',icon:Target},
+  {id:'pix',label:'PIX Engine',icon:Calculator},
+  {id:'events',label:'Event Contracts',icon:Zap},
+  {id:'beyond',label:'Keep it 100s',icon:Globe},
+];
+
+function HBAR100sStrategy() {
+  const [tab,setTab]=useState('opportunity');
+  const [time,setTime]=useState(new Date());
+  const mobile = useIsMobile();
+  useEffect(()=>{const i=setInterval(()=>setTime(new Date()),1000);return()=>clearInterval(i)},[]);
+
+  const px = mobile ? '14px' : '24px';
+
+  return (
+    <div style={{background:T.bg,color:T.text,fontFamily:T.font,minHeight:'100vh',width:'100%'}}>
+      {/* Header */}
+      <div style={{padding:`10px ${px}`,borderBottom:`1px solid ${T.border}`,display:'flex',justifyContent:'space-between',alignItems:'center',background:T.surface,flexWrap:'wrap',gap:mobile?'6px':'12px'}}>
+        <div style={{display:'flex',alignItems:'center',gap:mobile?'10px':'16px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
+            <img src={LOGO_SRC} alt="100s" style={{height:mobile?'22px':'28px',width:'auto'}}/>
+            <span style={{fontFamily:T.mono,fontSize:mobile?'10px':'12px',color:T.hbar,fontWeight:600,letterSpacing:'1px'}}>HBAR STRATEGY</span>
+          </div>
+          {!mobile && <><div style={{height:'20px',width:'1px',background:T.border}}/><span style={{fontSize:'12px',color:T.muted}}>Probability Derivatives Infrastructure for Hedera</span></>}
+        </div>
+        <div style={{display:'flex',alignItems:'center',gap:mobile?'8px':'16px',flexWrap:'wrap'}}>
+          <div style={{display:'flex',alignItems:'center',gap:mobile?'6px':'12px',fontSize:mobile?'10px':'11px',fontFamily:T.mono}}>
+            <span style={{color:T.hbar,fontWeight:600}}>$0.1036</span>
+            {!mobile && <><span style={{color:T.dim}}>MCap</span><span style={{color:T.text,fontWeight:600}}>$4.5B</span></>}
+            <span style={{color:T.amber,fontWeight:600}}>HBR</span>
+          </div>
+          {!mobile && <div style={{height:'20px',width:'1px',background:T.border}}/>}
+          <div style={{display:'flex',alignItems:'center',fontSize:mobile?'9px':'11px',fontFamily:T.mono,color:T.muted}}>
+            <LiveDot color={T.hbar}/>{time.toLocaleTimeString('en-US',{hour12:false})}
+          </div>
+        </div>
+      </div>
+      {/* Tabs */}
+      <div style={{padding:`0 ${px}`,borderBottom:`1px solid ${T.border}`,background:T.surface,display:'flex',gap:'0',overflowX:'auto',WebkitOverflowScrolling:'touch'}}>
+        {TABS.map(t=>{
+          const I=t.icon; const a=tab===t.id;
+          return <button key={t.id} className="sx-tab" onClick={()=>setTab(t.id)} style={{display:'flex',alignItems:'center',gap:'6px',padding:mobile?'10px 12px':'12px 18px',background:'transparent',border:'none',borderBottom:`2px solid ${a?T.hbar:'transparent'}`,color:a?T.hbar:T.muted,fontSize:mobile?'11px':'12px',fontWeight:a?600:400,fontFamily:T.font,cursor:'pointer',transition:'all 0.2s',whiteSpace:'nowrap'}}>
+            <I size={mobile?12:14}/>{t.label}
+          </button>;
+        })}
+      </div>
+      {/* Content */}
+      <div style={{padding:`16px ${px}`,maxWidth:'1200px',margin:'0 auto'}}>
+        {tab==='opportunity'&&<T1_Opportunity/>}
+        {tab==='pix'&&<T2_PIX/>}
+        {tab==='events'&&<T3_Events/>}
+        {tab==='beyond'&&<T4_Opportunity/>}
+      </div>
+      {/* Footer */}
+      <div style={{padding:`12px ${px}`,borderTop:`1px solid ${T.border}`,display:'flex',justifyContent:'space-between',alignItems:'center',fontSize:mobile?'9px':'10px',fontFamily:T.mono,color:T.dim,flexWrap:'wrap',gap:'8px'}}>
+        <span>100s Exchange · Probability Capital Markets · Confidential</span>
+        <span>Prepared for Hedera Foundation · March 2026</span>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(HBAR100sStrategy));
+  </script>
+</body>
+</html>
